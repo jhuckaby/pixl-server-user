@@ -83,9 +83,25 @@ module.exports = Class.create({
 		if (params.icon) params.icon = String(params.icon).replace(/[^\w\-]+/g, '');
 	},
 	
+	requirePost(args, callback) {
+		// Keep the historical helper name, but accept these write methods for API compatibility.
+		// All three receive CSRF validation when loading a user session.
+		// GET and HEAD bypass CSRF validation and must remain read-only here.
+		if (/^(POST|PUT|DELETE)$/.test(args.request.method)) return true;
+		
+		// Return a method error without treating a valid session as expired.
+		callback( "405 Method Not Allowed", { Allow: "POST, PUT, DELETE", 'Content-Type': "application/json" }, JSON.stringify({
+			code: 'api',
+			description: "This API call requires HTTP POST, PUT, or DELETE."
+		}) );
+		return false;
+	},
+	
 	api_create: function(args, callback) {
 		// create new user account
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var user = args.params;
 		var path = 'users/' + this.normalizeUsername(user.username);
 		
@@ -174,6 +190,8 @@ module.exports = Class.create({
 	api_login: function(args, callback) {
 		// user login, validate password, create new session
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var params = args.params;
 		
 		if (!this.requireParams(params, {
@@ -300,6 +318,7 @@ module.exports = Class.create({
 	api_logout: function(args, callback) {
 		// user logout, kill session
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
 		
 		this.loadSession(args, function(err, session, user) {
 			if (!session) {
@@ -343,6 +362,7 @@ module.exports = Class.create({
 	api_resume_session: function(args, callback) {
 		// validate existing session
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
 		
 		// skip csrf for this api (user doesn't have the csrf token yet)
 		args.skip_csrf = true;
@@ -448,6 +468,8 @@ module.exports = Class.create({
 	api_update: function(args, callback) {
 		// update existing user
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var updates = args.params;
 		var changed_password = false;
 		
@@ -543,6 +565,8 @@ module.exports = Class.create({
 	api_delete: function(args, callback) {
 		// delete user account AND logout
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var params = args.params;
 		
 		if (!this.config.get('self_delete')) {
@@ -617,6 +641,8 @@ module.exports = Class.create({
 	api_forgot_password: function(args, callback) {
 		// send forgot password e-mail to user
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var params = args.params;
 		
 		if (!this.requireParams(params, {
@@ -731,6 +757,8 @@ module.exports = Class.create({
 	api_reset_password: function(args, callback) {
 		// reset user password using recovery key
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var params = args.params;
 		
 		if (!this.requireParams(params, {
@@ -826,6 +854,8 @@ module.exports = Class.create({
 	api_admin_create: function(args, callback) {
 		// admin only: create new user account
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var new_user = args.params;
 		var path = 'users/' + this.normalizeUsername(new_user.username);
 		
@@ -929,6 +959,8 @@ module.exports = Class.create({
 	api_admin_update: function(args, callback) {
 		// admin only: update any user
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var updates = args.params;
 		var path = 'users/' + this.normalizeUsername(updates.username);
 		
@@ -1021,6 +1053,8 @@ module.exports = Class.create({
 	api_admin_delete: function(args, callback) {
 		// admin only: delete any user account
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var params = args.params;
 		var path = 'users/' + this.normalizeUsername(params.username);
 		
@@ -1190,6 +1224,8 @@ module.exports = Class.create({
 	api_external_login: function(args, callback) {
 		// query external user management system for login
 		var self = this;
+		if (!this.requirePost(args, callback)) return;
+		
 		var url = this.config.get('external_user_api');
 		if (!url) return this.doError('user', "No external_user_api config param set.", callback);
 		
