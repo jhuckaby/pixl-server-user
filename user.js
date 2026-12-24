@@ -92,7 +92,7 @@ module.exports = Class.create({
 		// Return a method error without treating a valid session as expired.
 		callback( "405 Method Not Allowed", { Allow: "POST, PUT, DELETE", 'Content-Type': "application/json" }, JSON.stringify({
 			code: 'api',
-			description: "This API call requires HTTP POST, PUT, or DELETE."
+			description: this.getErrorMessage('api.write_method_required')
 		}) );
 		return false;
 	},
@@ -106,7 +106,7 @@ module.exports = Class.create({
 		var path = 'users/' + this.normalizeUsername(user.username);
 		
 		if (!this.config.get('free_accounts')) {
-			return this.doError('user', "Only administrators can create new users.", callback);
+			return this.doError('user', 'user.admin_create_required', null, callback);
 		}
 		
 		if (!this.requireParams(user, {
@@ -117,7 +117,7 @@ module.exports = Class.create({
 		}, callback)) return;
 		
 		if (user.username.toString().match(this.usernameBlock)) {
-			return this.doError('user', "Username is blocked: " + user.username, callback);
+			return this.doError('user', 'user.username_blocked', { username: String(user.username) }, callback);
 		}
 		
 		// sanitize
@@ -126,7 +126,7 @@ module.exports = Class.create({
 		// first, make sure user doesn't already exist
 		this.storage.get(path, function(err, old_user) {
 			if (old_user) {
-				return self.doError('user', "User already exists: " + user.username, callback);
+				return self.doError('user', 'user.already_exists', { username: String(user.username) }, callback);
 			}
 			
 			// now we can create the user
@@ -140,14 +140,14 @@ module.exports = Class.create({
 			
 			self.fireHook('before_create', args, function(err) {
 				if (err) {
-					return self.doError('user', "Failed to create user: " + err, callback);
+					return self.doError('user', 'user.create_failed', { error: String(err) }, callback);
 				}
 				
 				self.logDebug(6, "Creating user", user);
 				
 				self.storage.put( path, user, function(err, data) {
 					if (err) {
-						return self.doError('user', "Failed to create user: " + err, callback);
+						return self.doError('user', 'user.create_failed', { error: String(err) }, callback);
 					}
 					else {
 						self.logDebug(6, "Successfully created user: " + user.username);
@@ -207,10 +207,10 @@ module.exports = Class.create({
 			args.perf.end('compare');
 			
 			if (!user) {
-				return self.doError('login', "Username or password incorrect.", callback); // deliberately vague
+				return self.doError('login', 'user.invalid_credentials', null, callback); // deliberately vague
 			}
 			if (user.force_password_reset) {
-				return self.doError('login', "Account is locked out.  Please reset your password to unlock it.", callback);
+				return self.doError('login', 'user.login_reset_required', null, callback);
 			}
 			
 			if (!result) {
@@ -232,20 +232,20 @@ module.exports = Class.create({
 				
 				// save user to update counters
 				self.storage.put( 'users/' + self.normalizeUsername(params.username), user, function(err, data) {
-					return self.doError('login', "Username or password incorrect.", callback); // deliberately vague
+					return self.doError('login', 'user.invalid_credentials', null, callback); // deliberately vague
 				} );
 				
 				return;
 			}
 			if (!user.active) {
-				return self.doError('login', "User account is disabled: " + params.username, callback);
+				return self.doError('login', 'user.disabled', { username: String(params.username) }, callback);
 			}
 			
 			args.user = user;
 			
 			self.fireHook('before_login', args, function(err) {
 				if (err) {
-					return self.doError('login', "Failed to login: " + err, callback);
+					return self.doError('login', 'user.login_failed', { error: String(err) }, callback);
 				}
 				
 				// dates
@@ -274,7 +274,7 @@ module.exports = Class.create({
 				// store session object
 				self.storage.put('sessions/' + session_id, session, function(err, data) {
 					if (err) {
-						return self.doError('user', "Failed to create session: " + err, callback);
+						return self.doError('user', 'session.create_failed', { error: String(err) }, callback);
 					}
 					else {
 						self.logDebug(6, "Successfully logged in");
@@ -332,7 +332,7 @@ module.exports = Class.create({
 			
 			self.fireHook('before_logout', args, function(err) {
 				if (err) {
-					return self.doError('logout', "Failed to logout: " + err, callback);
+					return self.doError('logout', 'session.logout_failed', { error: String(err) }, callback);
 				}
 				
 				self.logDebug(6, "Logging user out: " + session.username);
@@ -380,16 +380,16 @@ module.exports = Class.create({
 						expires: new Date(0)
 					} ) );
 				}
-				return self.doError('session', "Session has expired or is invalid.", callback);
+				return self.doError('session', 'session.expired_or_invalid', null, callback);
 			}
 			if (!user) {
-				return self.doError('login', "User not found: " + session.username, callback);
+				return self.doError('login', 'user.not_found', { username: String(session.username) }, callback);
 			}
 			if (!user.active) {
-				return self.doError('login', "User account is disabled: " + session.username, callback);
+				return self.doError('login', 'user.disabled', { username: String(session.username) }, callback);
 			}
 			if (user.force_password_reset) {
-				return self.doError('login', "Account is locked out.  Please reset your password to unlock it.", callback);
+				return self.doError('login', 'user.login_reset_required', null, callback);
 			}
 			
 			args.user = user;
@@ -397,7 +397,7 @@ module.exports = Class.create({
 			
 			self.fireHook('before_resume_session', args, function(err) {
 				if (err) {
-					return self.doError('login', "Failed to login: " + err, callback);
+					return self.doError('login', 'user.login_failed', { error: String(err) }, callback);
 				}
 				
 				// update session, modified, expiration, etc.
@@ -423,7 +423,7 @@ module.exports = Class.create({
 				// store session object
 				self.storage.put('sessions/' + session.id, session, function(err, data) {
 					if (err) {
-						return self.doError('user', "Failed to update session: " + err, callback);
+						return self.doError('user', 'session.update_failed', { error: String(err) }, callback);
 					}
 					else {
 						self.logDebug(6, "Successfully logged in");
@@ -475,21 +475,21 @@ module.exports = Class.create({
 		
 		this.loadSession(args, function(err, session, user) {
 			if (!session) {
-				return self.doError('session', "Session has expired or is invalid.", callback);
+				return self.doError('session', 'session.expired_or_invalid', null, callback);
 			}
 			if (!user) {
-				return self.doError('user', "User not found: " + session.username, callback);
+				return self.doError('user', 'user.not_found', { username: String(session.username) }, callback);
 			}
 			if (!user.active) {
-				return self.doError('user', "User account is disabled: " + session.username, callback);
+				return self.doError('user', 'user.disabled', { username: String(session.username) }, callback);
 			}
 			if (updates.username != user.username) {
 				// sanity check
-				return self.doError('user', "Username mismatch.", callback);
+				return self.doError('user', 'user.username_mismatch', null, callback);
 			}
 			
 			if (!self.comparePasswords(updates.old_password, user.password, user.salt)) {
-				return self.doError('user', "Your password is incorrect.", callback);
+				return self.doError('user', 'incorrect_password', null, callback);
 			}
 			
 			// NOTE: Since we are now allowing the parent app to augment the user inside of loadSession,
@@ -498,7 +498,7 @@ module.exports = Class.create({
 			
 			self.storage.get(path, function(err, user) {
 				if (err) {
-					return self.doError('user', "User not found: " + user.username, callback);
+					return self.doError('user', 'user.not_found', { username: String(user.username) }, callback);
 				}
 				
 				args.user = user;
@@ -506,7 +506,7 @@ module.exports = Class.create({
 				
 				self.fireHook('before_update', args, function(err) {
 					if (err) {
-						return self.doError('user', "Failed to update user: " + err, callback);
+						return self.doError('user', 'user.update_failed', { error: String(err) }, callback);
 					}
 					
 					// check for password change
@@ -540,7 +540,7 @@ module.exports = Class.create({
 					
 					self.storage.put( path, user, function(err, data) {
 						if (err) {
-							return self.doError('user', "Failed to update user: " + err, callback);
+							return self.doError('user', 'user.update_failed', { error: String(err) }, callback);
 						}
 						
 						self.logDebug(6, "Successfully updated user");
@@ -570,28 +570,28 @@ module.exports = Class.create({
 		var params = args.params;
 		
 		if (!this.config.get('self_delete')) {
-			return this.doError('user', "User account deletion has been disabled by your administrator.", callback);
+			return this.doError('user', 'user.self_delete_disabled', null, callback);
 		}
 		
 		this.loadSession(args, function(err, session, user) {
 			if (!session) {
-				return self.doError('session', "Session has expired or is invalid.", callback);
+				return self.doError('session', 'session.expired_or_invalid', null, callback);
 			}
 		
 			// make sure user exists and is active
 			if (!user) {
-				return self.doError('user', "User not found: " + session.username, callback);
+				return self.doError('user', 'user.not_found', { username: String(session.username) }, callback);
 			}
 			if (!user.active) {
-				return self.doError('user', "User account is disabled: " + session.username, callback);
+				return self.doError('user', 'user.disabled', { username: String(session.username) }, callback);
 			}
 			if (params.username != user.username) {
 				// sanity check
-				return self.doError('user', "Username mismatch.", callback);
+				return self.doError('user', 'user.username_mismatch', null, callback);
 			}
 			
 			if (!self.comparePasswords(params.password, user.password, user.salt)) {
-				return self.doError('login', "Your password is incorrect.", callback);
+				return self.doError('login', 'incorrect_password', null, callback);
 			}
 			
 			args.user = user;
@@ -599,7 +599,7 @@ module.exports = Class.create({
 			
 			self.fireHook('before_delete', args, function(err) {
 				if (err) {
-					return self.doError('login', "Failed to delete user: " + err, callback);
+					return self.doError('login', 'user.delete_account_failed', { error: String(err) }, callback);
 				}
 				
 				self.logDebug(6, "Deleting session: " + session.id);
@@ -609,7 +609,7 @@ module.exports = Class.create({
 					self.logDebug(6, "Deleting user: " + user.username);
 					self.storage.delete( "users/" + self.normalizeUsername(user.username), function(err, data) {
 						if (err) {
-							return self.doError('user', "Failed to delete user: " + err, callback);
+							return self.doError('user', 'user.delete_account_failed', { error: String(err) }, callback);
 						}
 						else {
 							self.logDebug(6, "Successfully deleted user");
@@ -684,7 +684,10 @@ module.exports = Class.create({
 			self.fireHook('before_forgot_password', args, function(err) {
 				if (err) {
 					self.logError('reset', "Failed to reset password: " + err);
-					return delayedResponse({ code: 'login', description: "Forgot password failed: " + err });
+					return delayedResponse({
+						code: 'login',
+						description: self.getErrorMessage('user.password_recovery_failed', { error: String(err) })
+					});
 				}
 				
 				// create special recovery hash and expiration date for it
@@ -709,7 +712,10 @@ module.exports = Class.create({
 				// store recovery object
 				self.storage.put('password_recovery/' + recovery_key, recovery, function(err, data) {
 					if (err) {
-						return delayedResponse({ code: 'user', description: "Failed to create recovery key: " + err });
+					return delayedResponse({
+						code: 'user',
+						description: self.getErrorMessage('user.password_recovery_key_create_failed', { error: String(err) })
+					});
 					}
 					
 					self.logDebug(6, "Successfully created recovery key");
@@ -771,7 +777,8 @@ module.exports = Class.create({
 		var delayedResponse = function(data) {
 			setTimeout( function() { callback(data); }, Math.floor( Math.random() * 250 ) );
 		};
-		var delayedError = function(code, description) {
+		var delayedError = function(code, key) {
+			var description = self.getErrorMessage(key);
 			self.logError(code, description);
 			delayedResponse({ code, description });
 		};
@@ -780,22 +787,22 @@ module.exports = Class.create({
 		this.storage.get('users/' + this.normalizeUsername(params.username), function(err, user) {
 			if (!user) {
 				self.logError('reset', "User account not found: " + params.username);
-				return delayedError('login', "Password reset failed."); // // deliberately vague
+				return delayedError('login', 'user.password_reset_failed'); // deliberately vague
 			}
 			if (!user.active) {
 				self.logError('reset', "User account is disabled: " + params.username);
-				return delayedError('login', "Password reset failed."); // // deliberately vague
+				return delayedError('login', 'user.password_reset_failed'); // deliberately vague
 			}
 			
 			// load recovery key, make sure it matches this user
 			self.storage.get('password_recovery/' + params.key, function(err, recovery) {
 				if (!recovery) {
 					self.logError('reset', "Failed to locate password recovery: " + params.key);
-					return delayedError('login', "Password reset failed."); // // deliberately vague
+					return delayedError('login', 'user.password_reset_failed'); // deliberately vague
 				}
 				if (recovery.username != params.username) {
 					self.logError('reset', "Usernames to not match.", [ recovery.username, params.username ]);
-					return delayedError('login', "Password reset failed."); // // deliberately vague
+					return delayedError('login', 'user.password_reset_failed'); // deliberately vague
 				}
 				
 				args.user = user;
@@ -803,7 +810,7 @@ module.exports = Class.create({
 				self.fireHook('before_reset_password', args, function(err) {
 					if (err) {
 						self.logError('reset', "Failed to reset password: " + err);
-						return delayedError('login', "Password reset failed."); // // deliberately vague
+						return delayedError('login', 'user.password_reset_failed'); // deliberately vague
 					}
 					
 					// update user record
@@ -819,7 +826,7 @@ module.exports = Class.create({
 					self.storage.put( "users/" + self.normalizeUsername(user.username), user, function(err, data) {
 						if (err) {
 							self.logError('user', "Failed to update user: " + err);
-							return delayedError('login', "Password reset failed."); // // deliberately vague
+							return delayedError('login', 'user.password_reset_failed'); // deliberately vague
 						}
 						self.logDebug(6, "Successfully updated user");
 						self.logTransaction('user_update', user.username, 
@@ -871,22 +878,22 @@ module.exports = Class.create({
 		
 		this.loadSession(args, function(err, session, admin_user) {
 			if (!session) {
-				return self.doError('session', "Session has expired or is invalid.", callback);
+				return self.doError('session', 'session.expired_or_invalid', null, callback);
 			}
 			if (!admin_user) {
-				return self.doError('user', "User not found: " + session.username, callback);
+				return self.doError('user', 'user.not_found', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.active) {
-				return self.doError('user', "User account is disabled: " + session.username, callback);
+				return self.doError('user', 'user.disabled', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.privileges.admin) {
-				return self.doError('user', "User is not an administrator: " + session.username, callback);
+				return self.doError('user', 'user.admin_required', { username: String(session.username) }, callback);
 			}
 			
 			// first, make sure new user doesn't already exist
 			self.storage.get(path, function(err, old_user) {
 				if (old_user) {
-					return self.doError('user_exists', "User already exists: " + new_user.username, callback);
+					return self.doError('user_exists', 'user.already_exists', { username: String(new_user.username) }, callback);
 				}
 				
 				// optionally send e-mail
@@ -906,14 +913,14 @@ module.exports = Class.create({
 				
 				self.fireHook('before_create', args, function(err) {
 					if (err) {
-						return self.doError('user', "Failed to create user: " + err, callback);
+						return self.doError('user', 'user.create_failed', { error: String(err) }, callback);
 					}
 					
 					self.logDebug(6, "Creating user: " + new_user.username);
 					
 					self.storage.put( path, new_user, function(err, data) {
 						if (err) {
-							return self.doError('user', "Failed to create user: " + err, callback);
+							return self.doError('user', 'user.create_failed', { error: String(err) }, callback);
 						}
 						else {
 							self.logDebug(6, "Successfully created user: " + new_user.username);
@@ -970,21 +977,21 @@ module.exports = Class.create({
 		
 		this.loadSession(args, function(err, session, admin_user) {
 			if (!session) {
-				return self.doError('session', "Session has expired or is invalid.", callback);
+				return self.doError('session', 'session.expired_or_invalid', null, callback);
 			}
 			if (!admin_user) {
-				return self.doError('user', "User not found: " + session.username, callback);
+				return self.doError('user', 'user.not_found', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.active) {
-				return self.doError('user', "User account is disabled: " + session.username, callback);
+				return self.doError('user', 'user.disabled', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.privileges.admin) {
-				return self.doError('user', "User is not an administrator: " + session.username, callback);
+				return self.doError('user', 'user.admin_required', { username: String(session.username) }, callback);
 			}
 			
 			self.storage.get(path, function(err, user) {
 				if (err) {
-					return self.doError('user', "User not found: " + updates.username, callback);
+					return self.doError('user', 'user.not_found', { username: String(updates.username) }, callback);
 				}
 				
 				args.admin_user = admin_user;
@@ -993,7 +1000,7 @@ module.exports = Class.create({
 				
 				self.fireHook('before_update', args, function(err) {
 					if (err) {
-						return self.doError('user', "Failed to update user: " + err, callback);
+						return self.doError('user', 'user.update_failed', { error: String(err) }, callback);
 					}
 					
 					// check for password change
@@ -1035,7 +1042,7 @@ module.exports = Class.create({
 					
 					self.storage.put( path, user, function(err, data) {
 						if (err) {
-							return self.doError('user', "Failed to update user: " + err, callback);
+							return self.doError('user', 'user.update_failed', { error: String(err) }, callback);
 						}
 					
 						self.logDebug(6, "Successfully updated user");
@@ -1064,21 +1071,21 @@ module.exports = Class.create({
 		
 		this.loadSession(args, function(err, session, admin_user) {
 			if (!session) {
-				return self.doError('session', "Session has expired or is invalid.", callback);
+				return self.doError('session', 'session.expired_or_invalid', null, callback);
 			}
 			if (!admin_user) {
-				return self.doError('user', "User not found: " + session.username, callback);
+				return self.doError('user', 'user.not_found', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.active) {
-				return self.doError('user', "User account is disabled: " + session.username, callback);
+				return self.doError('user', 'user.disabled', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.privileges.admin) {
-				return self.doError('user', "User is not an administrator: " + session.username, callback);
+				return self.doError('user', 'user.admin_required', { username: String(session.username) }, callback);
 			}
 			
 			self.storage.get(path, function(err, user) {
 				if (err) {
-					return self.doError('user', "User not found: " + params.username, callback);
+					return self.doError('user', 'user.not_found', { username: String(params.username) }, callback);
 				}
 				
 				args.admin_user = admin_user;
@@ -1087,13 +1094,13 @@ module.exports = Class.create({
 				
 				self.fireHook('before_delete', args, function(err) {
 					if (err) {
-						return self.doError('login', "Failed to delete user: " + err, callback);
+						return self.doError('login', 'user.delete_account_failed', { error: String(err) }, callback);
 					}
 					
 					self.logDebug(6, "Deleting user: " + user.username);
 					self.storage.delete( "users/" + self.normalizeUsername(user.username), function(err, data) {
 						if (err) {
-							return self.doError('user', "Failed to delete user: " + err, callback);
+							return self.doError('user', 'user.delete_account_failed', { error: String(err) }, callback);
 						}
 						else {
 							self.logDebug(6, "Successfully deleted user");
@@ -1126,23 +1133,23 @@ module.exports = Class.create({
 		
 		this.loadSession(args, function(err, session, admin_user) {
 			if (!session) {
-				return self.doError('session', "Session has expired or is invalid.", callback);
+				return self.doError('session', 'session.expired_or_invalid', null, callback);
 			}
 			if (!admin_user) {
-				return self.doError('user', "User not found: " + session.username, callback);
+				return self.doError('user', 'user.not_found', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.active) {
-				return self.doError('user', "User account is disabled: " + session.username, callback);
+				return self.doError('user', 'user.disabled', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.privileges.admin) {
-				return self.doError('user', "User is not an administrator: " + session.username, callback);
+				return self.doError('user', 'user.admin_required', { username: String(session.username) }, callback);
 			}
 				
 			// load user
 			var path = 'users/' + self.normalizeUsername(params.username);
 			self.storage.get( path, function(err, user) {
 				if (err) {
-					return self.doError('user', "Failed to load user: " + err, callback);
+					return self.doError('user', 'user.load_failed', { error: String(err) }, callback);
 				}
 				
 				// sanitize
@@ -1165,16 +1172,16 @@ module.exports = Class.create({
 		
 		this.loadSession(args, function(err, session, admin_user) {
 			if (!session) {
-				return self.doError('session', "Session has expired or is invalid.", callback);
+				return self.doError('session', 'session.expired_or_invalid', null, callback);
 			}
 			if (!admin_user) {
-				return self.doError('user', "User not found: " + session.username, callback);
+				return self.doError('user', 'user.not_found', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.active) {
-				return self.doError('user', "User account is disabled: " + session.username, callback);
+				return self.doError('user', 'user.disabled', { username: String(session.username) }, callback);
 			}
 			if (!admin_user.privileges.admin) {
-				return self.doError('user', "User is not an administrator: " + session.username, callback);
+				return self.doError('user', 'user.admin_required', { username: String(session.username) }, callback);
 			}
 			
 			if (!params.offset) params.offset = 0;
@@ -1199,7 +1206,7 @@ module.exports = Class.create({
 				// load all users
 				self.storage.getMulti( paths, function(err, users) {
 					if (err) {
-						return self.doError('user', "Failed to load users: " + err, callback);
+						return self.doError('user', 'user.load_many_failed', { error: String(err) }, callback);
 					}
 					
 					// remove passwords and salts
@@ -1227,7 +1234,7 @@ module.exports = Class.create({
 		if (!this.requirePost(args, callback)) return;
 		
 		var url = this.config.get('external_user_api');
-		if (!url) return this.doError('user', "No external_user_api config param set.", callback);
+		if (!url) return this.doError('user', 'user.external_api_missing', null, callback);
 		
 		this.logDebug(6, "Externally logging in via: " + url, args.request.headers);
 		
@@ -1240,17 +1247,17 @@ module.exports = Class.create({
 			// check for error
 			if (err) return self.doError('user', err, callback);
 			if (resp.statusCode != 200) {
-				return self.doError('user', "Bad HTTP Response: " + resp.statusMessage, callback);
+				return self.doError('user', 'user.external_http_failed', { status: String(resp.statusMessage) }, callback);
 			}
 			
 			var json = null;
 			try { json = JSON.parse( data.toString() ); }
 			catch (err) {
-				return self.doError('user', "Failed to parse JSON response: " + err, callback);
+				return self.doError('user', 'parameter.json_parse_failed', { error: String(err) }, callback);
 			}
 			var code = json.code || json.Code;
 			if (code) {
-				return self.doError('user', "External API Error: " + (json.description || json.Description), callback);
+				return self.doError('user', 'user.external_api_error', { error: String(json.description || json.Description) }, callback);
 			}
 			
 			self.logDebug(6, "Got response from external user system:", json);
@@ -1263,7 +1270,7 @@ module.exports = Class.create({
 				var path = 'users/' + self.normalizeUsername(username);
 				
 				if (!username.match(self.usernameMatch)) {
-					return self.doError('user', "Username contains illegal characters: " + username, callback);
+					return self.doError('user', 'sso.username_invalid', { username: String(username) }, callback);
 				}
 				
 				self.logDebug(7, "Testing if user exists: " + path);
@@ -1287,10 +1294,10 @@ module.exports = Class.create({
 					else {
 						self.logDebug(7, "User already exists: " + username);
 						if (user.force_password_reset) {
-							return self.doError('login', "Account is locked out.  Please reset your password to unlock it.", callback);
+							return self.doError('login', 'user.login_reset_required', null, callback);
 						}
 						if (!user.active) {
-							return self.doError('login', "User account is disabled: " + username, callback);
+							return self.doError('login', 'user.disabled', { username: String(username) }, callback);
 						}
 					}
 					
@@ -1322,7 +1329,7 @@ module.exports = Class.create({
 						
 						// save user locally
 						self.storage.put( path, user, function(err) {
-							if (err) return self.doError('user', "Failed to create user: " + err, callback);
+							if (err) return self.doError('user', 'user.create_failed', { error: String(err) }, callback);
 							
 							if (new_user) {
 								self.logDebug(6, "Successfully created user: " + username);
@@ -1333,7 +1340,7 @@ module.exports = Class.create({
 							// now perform a local login
 							self.fireHook('before_login', args, function(err) {
 								if (err) {
-									return self.doError('login', "Failed to login: " + err, callback);
+									return self.doError('login', 'user.login_failed', { error: String(err) }, callback);
 								}
 								
 								// now create session
@@ -1359,7 +1366,7 @@ module.exports = Class.create({
 								// store session object
 								self.storage.put('sessions/' + session_id, session, function(err, data) {
 									if (err) {
-										return self.doError('user', "Failed to create session: " + err, callback);
+										return self.doError('user', 'session.create_failed', { error: String(err) }, callback);
 									}
 									
 									// copy to args to logging
@@ -1408,7 +1415,7 @@ module.exports = Class.create({
 					if (new_user) {
 						self.fireHook('before_create', args, function(err) {
 							if (err) {
-								return self.doError('user', "Failed to create user: " + err, callback);
+								return self.doError('user', 'user.create_failed', { error: String(err) }, callback);
 							}
 							finish();
 						});
@@ -1416,7 +1423,7 @@ module.exports = Class.create({
 					else {
 						self.fireHook('before_update', args, function(err) {
 							if (err) {
-								return self.doError('user', "Failed to update user: " + err, callback);
+								return self.doError('user', 'user.update_failed', { error: String(err) }, callback);
 							}
 							finish();
 						});
@@ -1498,7 +1505,7 @@ module.exports = Class.create({
 			var csrf_token = args.request.headers['x-csrf-token'] || args.params.csrf_token || null;
 			if (self.config.get('use_csrf') && !args.request.method.match(/^(GET|HEAD)$/) && session.csrf_token && (csrf_token != session.csrf_token) && !args.skip_csrf) {
 				self.logError('user', "Failed to validate session: Invalid CSRF Token", { username: session.username, ips: args.ips });
-				return callback(new Error("Invalid session"), null);
+				return callback(new Error(self.getErrorMessage('session.invalid')), null);
 			}
 			
 			// also load user
@@ -1533,24 +1540,36 @@ module.exports = Class.create({
 		for (var key in rules) {
 			var regexp = rules[key];
 			if (typeof(params[key]) == 'undefined') {
-				this.doError('api', "Missing parameter: " + key, callback);
+				this.doError('api', 'parameter.required', { field: key }, callback);
 				return false;
 			}
 			if (params[key] === null) {
-				this.doError('api', "Null parameter: " + key, callback);
+				this.doError('api', 'parameter.null', { field: key }, callback);
 				return false;
 			}
 			if (!params[key].toString().match(regexp)) {
-				this.doError('api', "Malformed parameter: " + key, callback);
+				this.doError('api', 'parameter.malformed', { field: key }, callback);
 				return false;
 			}
 		}
 		return true;
 	},
 	
+	getErrorMessage(id, args) {
+		// get localized error message with arg substitution
+		return Tools.sub( this.server.config.getPath('ui.server.errors.' + id), args, true ) || (this.server.config.getPath('ui.server.errors.unknown') + id);
+	},
+	
 	doError: function(code, msg, callback) {
 		// log error and send api response
-		assert( arguments.length == 3, "Wrong number of arguments to doError" );
+		if (arguments.length == 4) {
+			// support localized error message catalog lookup with args
+			var msg_args = callback;
+			callback = arguments[3];
+			msg = this.getErrorMessage( msg, msg_args );
+		}
+		else assert( arguments.length == 3, "Wrong number of arguments to doError" );
+		
 		this.logError( code, msg );
 		callback({ code: code, description: msg });
 		return false;
